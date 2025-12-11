@@ -109,7 +109,7 @@ pantry-talk-automation/
 │   │   ├── utils/
 │   │   │   └── time.ts           # time formatting helpers
 │   │   └── config/
-│   │       └── settings.json     # local config (group name, calendar name)
+│   │       └── preferences.ts    # Raycast preferences loader (group name, calendar name)
 │   └── raycast.json              # Raycast config
 │
 └── scripts/
@@ -347,23 +347,13 @@ UI handling:
 
 # 11. Configuration Management
 
-Config file location:
+Preferences are stored in Raycast (declared in `package.json`) and loaded via `src/config/preferences.ts`:
 
-```
-extension/src/config/settings.json
-```
+* `wechatGroup` (text)
+* `calendarName` (text)
+* `dryRun` (checkbox, optional for development)
 
-Example:
-
-```json
-{
-  "wechatGroup": "Pantry Talk Group",
-  "calendarName": "Work" 
-}
-```
-
-* Do not commit to Git (add to `.gitignore`).
-* User fills it on first install.
+Values live inside Raycast preferences, not in the repo. If needed for development, an env override can be added later, but the default path is Raycast preferences.
 
 ---
 

@@ -19,7 +19,34 @@
       "title": "wntk",
       "subtitle": "We need to talk",
       "description": "Open `We need to talk` extension",
-      "mode": "view"
+      "mode": "view",
+      "preferences": [
+        {
+          "name": "wechatGroup",
+          "type": "textfield",
+          "required": true,
+          "title": "WeChat Group Name",
+          "placeholder": "The group name in WeChat",
+          "description": "The name of the group where the Pantry Talk announcement will be posted"
+        },
+        {
+          "name": "calendarName",
+          "type": "textfield",
+          "required": true,
+          "title": "Calendar Name",
+          "placeholder": "Calendar Name",
+          "description": "The calendar type in Apple Calendar where the event will be created"
+        },
+        {
+          "label": "Dry run?",
+          "name": "dryRun",
+          "type": "checkbox",
+          "title": "Dry Run (skip AppleScript)",
+          "required": false,
+          "default": false,
+          "description": "For development: show scripts instead of sending/creating"
+        }
+      ]
     }
   ],
   "dependencies": {

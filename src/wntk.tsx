@@ -1,5 +1,11 @@
 import { Action, ActionPanel, Form, Toast, showToast } from "@raycast/api";
 import { useMemo, useState } from "react";
+import { cleanKeywords, cleanQuestions } from "./core/cleaners";
+import { buildTemplateVariables } from "./core/message-builder";
+import { buildCalendarNotes, buildWeChatMessage } from "./core/template";
+import { ensureEndAfterStart, requireContent } from "./core/validation";
+import { getPreferencesOrError } from "./config/preferences";
+import { executeAutomation } from "./actions/executeAutomation";
 
 const buildTime = (hours: number, minutes: number) => {
   const date = new Date();
@@ -7,46 +13,28 @@ const buildTime = (hours: number, minutes: number) => {
   return date;
 };
 
-const splitAndTrimText = (text: string, separator: string) =>
-  text
-    .split(separator)
-    .map((part) => part.trim())
-    .filter(Boolean);
-
-const formatEnUsTime = (date: Date) =>
-  new Intl.DateTimeFormat("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-  }).format(date);
-
 const Command = () => {
   const [startTime, setStartTime] = useState<Date>(buildTime(20, 30));
   const [endTime, setEndTime] = useState<Date>(buildTime(21, 30));
   const [keywords, setKeywords] = useState("");
   const [referenceQuestions, setReferenceQuestions] = useState("");
 
-  const keywordList = useMemo(() => splitAndTrimText(keywords, ","), [keywords]);
-  const questionList = useMemo(() => splitAndTrimText(referenceQuestions, "\n"), [referenceQuestions]);
+  const keywordList = useMemo(() => cleanKeywords(keywords), [keywords]);
+  const questionList = useMemo(() => cleanQuestions(referenceQuestions), [referenceQuestions]);
 
-  const isEndNotAfterStart = useMemo(() => startTime.getTime() >= endTime.getTime(), [startTime, endTime]);
+  const endValidation = useMemo(() => ensureEndAfterStart(startTime, endTime), [startTime, endTime]);
 
   const preview = useMemo(() => {
-    const sections = [`Pantry Talk ${formatEnUsTime(startTime)} - ${formatEnUsTime(endTime)}`];
-
-    if (keywordList.length) {
-      sections.push(`Keywords: ${keywordList.join(", ")}`);
-    }
-
-    if (questionList.length) {
-      sections.push(
-        `Reference Questions:\n${questionList.map((question, index) => `${index + 1}. ${question}`).join("\n")}`,
-      );
-    }
-
-    sections.push("@Mention all");
-
-    return sections.join("\n\n");
+    const vars = buildTemplateVariables({
+      startTime,
+      endTime,
+      keywords: keywordList,
+      referenceQuestions: questionList,
+    });
+    return buildWeChatMessage(vars);
   }, [startTime, endTime, keywordList, questionList]);
+
+  const calendarNotes = useMemo(() => buildCalendarNotes(preview), [preview]);
 
   const handleStartTimeChange = (newDate: Date | null) => {
     if (newDate) {
@@ -57,7 +45,7 @@ const Command = () => {
   };
 
   const handleSubmit = async () => {
-    if (isEndNotAfterStart) {
+    if (!endValidation.ok) {
       await showToast({
         style: Toast.Style.Failure,
         title: "End time must be after start time",
@@ -66,7 +54,8 @@ const Command = () => {
       return;
     }
 
-    if (!keywordList.length && !questionList.length) {
+    const contentValidation = requireContent(keywordList, questionList);
+    if (!contentValidation.ok) {
       await showToast({
         style: Toast.Style.Failure,
         title: "Add keywords or questions",
@@ -75,11 +64,50 @@ const Command = () => {
       return;
     }
 
-    await showToast({
-      style: Toast.Style.Success,
-      title: "Form captured",
-      message: "Automation to send/create events will be wired next.",
+    const prefsResult = getPreferencesOrError();
+    if (!prefsResult.ok) {
+      await showToast({
+        style: Toast.Style.Failure,
+        title: "Missing config",
+        message: prefsResult.error,
+      });
+      return;
+    }
+
+    const toast = await showToast({
+      style: Toast.Style.Animated,
+      title: prefsResult.prefs.dryRun ? "Dry run: no AppleScript will execute" : "Sending message...",
+      message: prefsResult.prefs.dryRun ? undefined : "WeChat → Calendar",
     });
+
+    const result = await executeAutomation({
+      startTime,
+      endTime,
+      keywords: keywordList,
+      referenceQuestions: questionList,
+      preferences: prefsResult.prefs,
+    });
+
+    if (result.wechat.status === "failed") {
+      toast.style = Toast.Style.Failure;
+      toast.title = "WeChat send failed";
+      toast.message = `${result.wechat.error ?? "Unknown error"}. Calendar not created.`;
+      return;
+    }
+
+    if (result.calendar.status === "failed") {
+      toast.style = Toast.Style.Failure;
+      toast.title = "Calendar creation failed";
+      toast.message = `WeChat sent. ${result.calendar.error ?? "Unknown error"}`;
+      return;
+    }
+
+    toast.style = Toast.Style.Success;
+    toast.title =
+      result.dryRun || result.wechat.dryRun || result.calendar.dryRun
+        ? "Dry run complete"
+        : "Sent & Event Created";
+    toast.message = result.dryRun ? "No AppleScript executed" : "WeChat and Calendar succeeded";
   };
 
   return (
@@ -89,6 +117,7 @@ const Command = () => {
         <ActionPanel>
           <Action.SubmitForm title="Confirm" onSubmit={handleSubmit} />
           <Action.CopyToClipboard title="Copy Preview" content={preview} />
+          <Action.CopyToClipboard title="Copy Calendar Notes" content={calendarNotes} />
         </ActionPanel>
       }
     >
@@ -105,7 +134,7 @@ const Command = () => {
         type={Form.DatePicker.Type.DateTime}
         value={endTime}
         onChange={(newDate) => newDate && setEndTime(newDate)}
-        error={isEndNotAfterStart ? "End time must be later than start time" : undefined}
+        error={!endValidation.ok ? "End time must be later than start time" : undefined}
       />
       <Form.TextField
         id="keywords"
